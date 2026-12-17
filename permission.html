@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Voice Pilot – Microphone access</title>
+  <link rel="stylesheet" href="permission.css">
+</head>
+<body>
+  <main class="card">
+    <img src="icons/icon128.png" alt="" width="72" height="72">
+    <h1>Let Voice Pilot hear you</h1>
+    <p>Voice Pilot needs your microphone to understand commands. Chrome only lets extensions ask for this from a full page, so it's a one-time step.</p>
+    <button id="grant">Allow microphone</button>
+    <p id="status" class="status" role="status"></p>
+    <section id="next" hidden>
+      <h2>You're all set</h2>
+      <p>Click the Voice Pilot icon in the toolbar, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>, and try:</p>
+      <ul>
+        <li>"Collapse tabs"</li>
+        <li>"Search for weather in Bangalore"</li>
+        <li>"Summarize this page"</li>
+      </ul>
+      <p class="hint">Tip: pin the extension (puzzle-piece icon → pin) so it's always one click away.</p>
+    </section>
+  </main>
+  <script src="permission.js"></script>
+</body>
+</html>

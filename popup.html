@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="" width="22" height="22">
+    <h1>Voice Pilot</h1>
+    <span id="aiStatus" class="ai-status off">…</span>
+    <span class="kbd-hint">Alt+Shift+V</span>
+  </header>
+
+  <section class="mic-area">
+    <button id="mic" class="mic" aria-label="Start listening" title="Click or press Space">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a.75.75 0 0 1 1.5 0 7.5 7.5 0 0 1-6.75 7.46V21h2.5a.75.75 0 0 1 0 1.5h-6.5a.75.75 0 0 1 0-1.5h2.5v-2.04A7.5 7.5 0 0 1 4.5 11.5a.75.75 0 0 1 1.5 0 6 6 0 0 0 12 0Z"/></svg>
+    </button>
+    <p id="status" class="status" role="status">Tap the mic or press Space</p>
+    <p id="transcript" class="transcript" aria-live="polite"></p>
+  </section>
+
+  <section id="response" class="response" hidden>
+    <p id="responseText"></p>
+    <div id="responseActions" class="actions"></div>
+  </section>
+
+  <section id="summary" class="summary" hidden>
+    <div class="summary-head">
+      <h2 id="sumTitle"></h2>
+      <p id="sumMeta" class="meta"></p>
+    </div>
+    <div id="sumKeywords" class="chips"></div>
+    <ul id="sumBullets"></ul>
+    <div class="actions">
+      <button id="sumRead" class="ghost">🔊 Read aloud</button>
+      <button id="sumCopy" class="ghost">Copy</button>
+    </div>
+  </section>
+
+  <form id="typeForm" class="type-form">
+    <input id="typeInput" type="text" placeholder="…or type a command" autocomplete="off">
+    <button type="submit" aria-label="Run">↵</button>
+  </form>
+
+  <details id="help">
+    <summary>What can I say?</summary>
+    <div id="helpList"></div>
+  </details>
+
+  <details>
+    <summary>Settings</summary>
+    <label class="toggle"><input type="checkbox" id="optAuto"> Start listening when opened</label>
+    <label class="toggle"><input type="checkbox" id="optSpeak"> Speak replies out loud</label>
+    <label class="toggle"><input type="checkbox" id="optConverse"> Keep listening after each command</label>
+    <label class="toggle"><input type="checkbox" id="optLLM"> Understand commands with AI (Claude)</label>
+    <label class="toggle">AI server
+      <input type="text" id="optServer" spellcheck="false" placeholder="http://127.0.0.1:8765">
+    </label>
+    <label class="toggle">Language
+      <select id="optLang">
+        <option value="">Browser default</option>
+        <option value="en-US">English (US)</option>
+        <option value="en-IN">English (India)</option>
+        <option value="en-GB">English (UK)</option>
+        <option value="hi-IN">Hindi (commands still in English)</option>
+      </select>
+    </label>
+    <button id="micSetup" class="link" type="button">Microphone setup</button>
+  </details>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
