@@ -5,6 +5,7 @@ import logging
 import os
 
 import anthropic
+import pydantic
 
 from schemas import (
     BrowserState,
@@ -28,13 +29,21 @@ MAX_TABS_IN_CONTEXT = 60
 MAX_HISTORY_TURNS = 6
 
 # Server-side refusal fallback: if a safety classifier declines, the API retries on a suitable model in the same call.
+# Only some models accept it (Haiku has no server-side fallback), so it's sent only for those.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
+
+# LLMError kinds worth one more attempt: the model's output was truncated or didn't match the schema.
+PARSE_RETRY_KINDS = {"unparsed", "max_tokens"}
 
 client = anthropic.AsyncAnthropic()  # reads ANTHROPIC_API_KEY, or an `ant auth login` profile
 
 
 class LLMError(Exception):
-    pass
+    def __init__(self, message: str, response=None, kind: str = "other"):
+        super().__init__(message)
+        self.response = response  # the raw API response, when there was one (read by evals/)
+        self.kind = kind  # refusal | max_tokens | unparsed | other
 
 
 # --------------------------------------------------------------------------- prompts
@@ -178,36 +187,75 @@ def validate_calls(calls: list[ToolCall]) -> tuple[list[ToolCall], list[str]]:
     return valid, problems
 
 
-async def _parse(*, system: str, messages: list[dict], output_format, effort: str, max_tokens: int):
-    response = await client.beta.messages.parse(
-        model=MODEL,
-        max_tokens=max_tokens,
-        system=system,
-        messages=messages,
-        output_format=output_format,
-        output_config={"effort": effort},
-        betas=[FALLBACK_BETA],
-        fallbacks="default",
-    )
+async def _parse_once(*, system: str, messages: list[dict], output_format, effort: str, max_tokens: int, model: str):
+    fallback = {"betas": [FALLBACK_BETA], "fallbacks": "default"} if model in FALLBACK_MODELS else {}
+    try:
+        response = await client.beta.messages.parse(
+            model=model,
+            max_tokens=max_tokens,
+            system=system,
+            messages=messages,
+            output_format=output_format,
+            output_config={"effort": effort},
+            **fallback,
+        )
+    except (pydantic.ValidationError, json.JSONDecodeError) as err:
+        # The SDK can raise while validating the model's JSON against the schema instead of returning None.
+        raise LLMError("I couldn't work out what to do. Please try again.", None, "unparsed") from err
     if response.stop_reason == "refusal":
-        raise LLMError("I can't help with that one.")
+        raise LLMError("I can't help with that one.", response, "refusal")
     if response.stop_reason == "max_tokens":
-        raise LLMError("My answer got cut off. Please try again.")
+        raise LLMError("My answer got cut off. Please try again.", response, "max_tokens")
     if response.parsed_output is None:
-        raise LLMError("I couldn't work out what to do. Please try again.")
+        raise LLMError("I couldn't work out what to do. Please try again.", response, "unparsed")
     return response
+
+
+async def _parse(*, system: str, messages: list[dict], output_format, effort: str, max_tokens: int, model: str | None = None):
+    """One structured-output call, retried once if the output was cut off or didn't parse.
+
+    Only one retry: this sits in a voice loop, and each attempt is a full model call of latency.
+    Refusals aren't retried here (the server-side fallback already handles those).
+    """
+    model = model or MODEL
+    kwargs = dict(system=system, messages=messages, output_format=output_format, effort=effort, model=model)
+    try:
+        return await _parse_once(max_tokens=max_tokens, **kwargs)
+    except LLMError as err:
+        if err.kind not in PARSE_RETRY_KINDS:
+            raise
+        # A cut-off answer would likely be cut off again at the same budget, so give the retry more room.
+        retry_tokens = max_tokens * 2 if err.kind == "max_tokens" else max_tokens
+        log.warning("structured output %s (%s); retrying once with max_tokens=%d",
+                    err.kind, output_format.__name__, retry_tokens)
+        return await _parse_once(max_tokens=retry_tokens, **kwargs)
 
 
 # --------------------------------------------------------------------------- public API
 
 
-async def plan_command(req: PlanRequest) -> dict:
+def build_plan_messages(req: PlanRequest) -> list[dict]:
     messages = _history_messages(req.history)
     messages.append(
         {"role": "user", "content": f"<transcript>{req.transcript}</transcript>\n\n{_render_state(req.state)}"}
     )
+    return messages
+
+
+async def plan_command(req: PlanRequest) -> dict:
+    out, _response = await plan_command_with_response(req)
+    return out
+
+
+async def plan_command_with_response(req: PlanRequest, model: str | None = None):
+    """plan_command, plus the raw API response (model, usage, stop_reason) for the benchmark in evals/."""
     response = await _parse(
-        system=SYSTEM_PROMPT, messages=messages, output_format=Plan, effort=PLAN_EFFORT, max_tokens=8000
+        system=SYSTEM_PROMPT,
+        messages=build_plan_messages(req),
+        output_format=Plan,
+        effort=PLAN_EFFORT,
+        max_tokens=8000,
+        model=model,
     )
     plan: Plan = response.parsed_output
     calls, problems = validate_calls(plan.tool_calls)
@@ -218,7 +266,7 @@ async def plan_command(req: PlanRequest) -> dict:
     if problems and not calls:
         out["reply"] = "Sorry, I didn't get all the details for that. Could you say it again?"
         out["listen_again"] = True
-    return out
+    return out, response
 
 
 async def read_page(req: PageRequest) -> dict:
